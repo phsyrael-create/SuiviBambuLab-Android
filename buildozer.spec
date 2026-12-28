@@ -13,6 +13,9 @@ android.permissions = INTERNET,ACCESS_NETWORK_STATE,ACCESS_WIFI_STATE,READ_EXTER
 android.api = 33
 android.minapi = 24
 android.archs = arm64-v8a
+android.build_tools_version = 34.0.0
+android.ndk = 25b
+android.accept_sdk_license = True
 
 [buildozer]
 log_level = 2
