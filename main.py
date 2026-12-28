@@ -2,6 +2,8 @@ import json
 import os
 import socket
 import threading
+import time
+import webbrowser
 import flet as ft
 import requests
 
@@ -10,6 +12,11 @@ API_LOGIN = DOMAINE_API + "user-service/user/login"
 API_CODE = DOMAINE_API + "user-service/user/sendemail/code"
 API_TASKS = DOMAINE_API + "user-service/my/tasks"
 API_DEVICES = DOMAINE_API + "iot-service/api/user/bind"
+
+CLIENT_ID_MS = "b15665d9-eda6-4092-8539-0eec376afd59"
+URL_MS_DEVICE = "https:" + "//" + "login." + "microsoftonline." + "com/consumers/oauth2/v2.0/devicecode"
+URL_MS_TOKEN = "https:" + "//" + "login." + "microsoftonline." + "com/consumers/oauth2/v2.0/token"
+URL_GRAPH_FILE = "https:" + "//" + "graph." + "microsoft." + "com/v1.0/me/drive/root:/SuiviP1S/compteur_p1s.json:/content"
 
 HEADERS_BASE = {
     "User-Agent": "bambu_network_agent/01.09.05.01",
@@ -37,7 +44,6 @@ def detecter_ip_bambu():
     except Exception:
         pass
     return None
-
 def main(page: ft.Page):
     page.title = "Suivi Bambu Lab"
     page.theme_mode = ft.ThemeMode.DARK
@@ -49,7 +55,7 @@ def main(page: ft.Page):
     os.makedirs(dossier, exist_ok=True)
     fichier_data = os.path.join(dossier, "compteur_p1s.json")
     fichier_token = os.path.join(dossier, "token_local.json")
-    fichier_sync = os.path.join(dossier, "sync_path.txt")
+    fichier_cloud = os.path.join(dossier, "cloud_auth.json")
     etat = {"data": None}
 
     lbl_titre = ft.Text("BAMBU LAB", size=20, weight=ft.FontWeight.BOLD, color="#00AE42")
@@ -71,31 +77,129 @@ def main(page: ft.Page):
         with open(p, "w", encoding="utf-8") as f:
             json.dump(c, f, indent=4)
 
-    def chemin_sync():
-        if os.path.exists(fichier_sync):
-            with open(fichier_sync, "r", encoding="utf-8") as f:
-                d = f.read().strip()
-            if d and os.path.isdir(d):
-                return os.path.join(d, "compteur_p1s.json")
+    def obtenir_token_onedrive():
+        c = charger_json(fichier_cloud)
+        if not c or "refresh_token" not in c:
+            return None
+        if time.time() < c.get("expires_at", 0) - 60:
+            return c["access_token"]
+        rep = requests.post(URL_MS_TOKEN, data={
+            "client_id": CLIENT_ID_MS,
+            "grant_type": "refresh_token",
+            "refresh_token": c["refresh_token"],
+            "scope": "Files.ReadWrite offline_access"
+        }).json()
+        if "access_token" in rep:
+            c["access_token"] = rep["access_token"]
+            if "refresh_token" in rep:
+                c["refresh_token"] = rep["refresh_token"]
+            c["expires_at"] = time.time() + rep.get("expires_in", 3600)
+            sauvegarder_json(fichier_cloud, c)
+            return c["access_token"]
         return None
 
-    def sync_depuis():
-        ext = chemin_sync()
-        if ext and os.path.exists(ext):
-            try:
-                sauvegarder_json(fichier_data, charger_json(ext))
-            except Exception:
-                pass
+    def sync_depuis_cloud():
+        tok = obtenir_token_onedrive()
+        if not tok:
+            return
+        try:
+            rep = requests.get(URL_GRAPH_FILE, headers={"Authorization": f"Bearer {tok}"})
+            if rep.status_code == 200:
+                sauvegarder_json(fichier_data, rep.json())
+        except Exception:
+            pass
 
-    def sync_vers():
-        ext = chemin_sync()
-        if ext and etat["data"]:
-            try:
-                sauvegarder_json(ext, etat["data"])
-                return True
-            except Exception:
-                pass
-        return False
+    def sync_vers_cloud():
+        tok = obtenir_token_onedrive()
+        if not tok or not etat["data"]:
+            return False
+        try:
+            rep = requests.put(
+                URL_GRAPH_FILE,
+                headers={"Authorization": f"Bearer {tok}", "Content-Type": "application/json"},
+                data=json.dumps(etat["data"], indent=4).encode("utf-8")
+            )
+            return rep.status_code in (200, 201)
+        except Exception:
+            return False
+def main(page: ft.Page):
+    page.title = "Suivi Bambu Lab"
+    page.theme_mode = ft.ThemeMode.DARK
+    page.bgcolor = "#121212"
+    page.padding = 16
+    page.scroll = ft.ScrollMode.AUTO
+
+    dossier = os.getenv("FLET_APP_STORAGE_DATA") or os.path.expanduser("~")
+    os.makedirs(dossier, exist_ok=True)
+    fichier_data = os.path.join(dossier, "compteur_p1s.json")
+    fichier_token = os.path.join(dossier, "token_local.json")
+    fichier_cloud = os.path.join(dossier, "cloud_auth.json")
+    etat = {"data": None}
+
+    lbl_titre = ft.Text("BAMBU LAB", size=20, weight=ft.FontWeight.BOLD, color="#00AE42")
+    lbl_reseau = ft.Text("Recherche Wi-Fi local...", size=12, color="#888888")
+    lbl_heures = ft.Text("-- h -- min", size=36, weight=ft.FontWeight.BOLD)
+    lbl_dec = ft.Text("0.00 heures cumulees", size=13, color="#A0A0A0")
+    lbl_statut = ft.Text("Initialisation...", size=12, color="#CCCCCC")
+
+    col_maint = ft.Column(spacing=8)
+    col_hist = ft.Column(spacing=6)
+
+    def charger_json(p):
+        if os.path.exists(p):
+            with open(p, "r", encoding="utf-8") as f:
+                return json.load(f)
+        return None
+
+    def sauvegarder_json(p, c):
+        with open(p, "w", encoding="utf-8") as f:
+            json.dump(c, f, indent=4)
+
+    def obtenir_token_onedrive():
+        c = charger_json(fichier_cloud)
+        if not c or "refresh_token" not in c:
+            return None
+        if time.time() < c.get("expires_at", 0) - 60:
+            return c["access_token"]
+        rep = requests.post(URL_MS_TOKEN, data={
+            "client_id": CLIENT_ID_MS,
+            "grant_type": "refresh_token",
+            "refresh_token": c["refresh_token"],
+            "scope": "Files.ReadWrite offline_access"
+        }).json()
+        if "access_token" in rep:
+            c["access_token"] = rep["access_token"]
+            if "refresh_token" in rep:
+                c["refresh_token"] = rep["refresh_token"]
+            c["expires_at"] = time.time() + rep.get("expires_in", 3600)
+            sauvegarder_json(fichier_cloud, c)
+            return c["access_token"]
+        return None
+
+    def sync_depuis_cloud():
+        tok = obtenir_token_onedrive()
+        if not tok:
+            return
+        try:
+            rep = requests.get(URL_GRAPH_FILE, headers={"Authorization": f"Bearer {tok}"})
+            if rep.status_code == 200:
+                sauvegarder_json(fichier_data, rep.json())
+        except Exception:
+            pass
+
+    def sync_vers_cloud():
+        tok = obtenir_token_onedrive()
+        if not tok or not etat["data"]:
+            return False
+        try:
+            rep = requests.put(
+                URL_GRAPH_FILE,
+                headers={"Authorization": f"Bearer {tok}", "Content-Type": "application/json"},
+                data=json.dumps(etat["data"], indent=4).encode("utf-8")
+            )
+            return rep.status_code in (200, 201)
+        except Exception:
+            return False
     def rafraichir_ui():
         d = etat["data"]
         if not d:
@@ -116,8 +220,8 @@ def main(page: ft.Page):
             def valider(e, i=idx):
                 etat["data"]["maintenances"][i]["dernier"] = round(etat["data"]["secondes_totales"] / 3600, 2)
                 sauvegarder_json(fichier_data, etat["data"])
-                ok = sync_vers()
-                lbl_statut.value = f"Entretien valide ({'Sync OK' if ok else 'Local'})"
+                ok = sync_vers_cloud()
+                lbl_statut.value = f"Entretien valide ({'OneDrive OK' if ok else 'Local'})"
                 rafraichir_ui()
 
             carte = ft.Container(
@@ -187,7 +291,7 @@ def main(page: ft.Page):
             page.update()
             ip = detecter_ip_bambu()
             lbl_reseau.value = f"IP locale : {ip}" if ip else "Hors Wi-Fi imprimante"
-            sync_depuis()
+            sync_depuis_cloud()
             etat["data"] = charger_json(fichier_data)
 
             if etat["data"] is None:
@@ -200,8 +304,8 @@ def main(page: ft.Page):
                 hist10 = [{"titre": t.get("title", "Piece"), "duree": t.get("costTime", 0)} for t in taches[:10]]
                 etat["data"] = {"secondes_totales": int(hb * 3600), "taches_comptees": ids, "historique_10": hist10, "maintenances": [dict(m, dernier=round(hb, 2)) for m in MAINT_DEFAUT]}
                 sauvegarder_json(fichier_data, etat["data"])
-                ok = sync_vers()
-                lbl_statut.value = f"Initialise ! ({'Sync OK' if ok else 'Local'})"
+                ok = sync_vers_cloud()
+                lbl_statut.value = f"Initialise ! ({'OneDrive OK' if ok else 'Local'})"
                 lbl_statut.color = "#00AE42"
                 rafraichir_ui()
             else:
@@ -230,8 +334,8 @@ def main(page: ft.Page):
                 if taches:
                     etat["data"]["historique_10"] = [{"titre": t.get("title", "Piece"), "duree": t.get("costTime", 0)} for t in taches[:10]]
                 sauvegarder_json(fichier_data, etat["data"])
-                ok = sync_vers()
-                s = "Sync OK" if ok else "Local"
+                ok = sync_vers_cloud()
+                s = "OneDrive OK" if ok else "Local"
                 lbl_statut.value = f"+{nb} impression(s) (+{ns/3600:.2f} h) | {s}" if nb else f"A jour | {s}"
                 lbl_statut.color = "#00AE42"
                 rafraichir_ui()
@@ -248,22 +352,48 @@ def main(page: ft.Page):
                 nh = float(v.replace(",", "."))
                 etat["data"]["secondes_totales"] = int(nh * 3600)
                 sauvegarder_json(fichier_data, etat["data"])
-                ok = sync_vers()
-                lbl_statut.value = f"Corrige a {nh:.2f} h ({'Sync OK' if ok else 'Local'})"
+                ok = sync_vers_cloud()
+                lbl_statut.value = f"Corrige a {nh:.2f} h ({'OneDrive OK' if ok else 'Local'})"
                 rafraichir_ui()
         threading.Thread(target=t, daemon=True).start()
 
-    def clic_dossier(e):
+    def clic_onedrive(e):
         def t():
-            v = demander_saisie("Dossier Sync", "Chemin dossier (ex: /storage/emulated/0/Download/SuiviP1S)")
-            if v:
-                os.makedirs(v, exist_ok=True)
-                with open(fichier_sync, "w", encoding="utf-8") as f:
-                    f.write(v)
-                lbl_statut.value = "Dossier enregistre !"
-                executer_synchro()
+            try:
+                rep = requests.post(URL_MS_DEVICE, data={"client_id": CLIENT_ID_MS, "scope": "Files.ReadWrite offline_access"}).json()
+                code_user = rep.get("user_code")
+                url_verif = rep.get("verification_uri", "https://microsoft.com")
+                dev_code = rep.get("device_code")
+                intervalle = rep.get("interval", 5)
+                if not code_user:
+                    lbl_statut.value = "Erreur demande code OneDrive"
+                    page.update()
+                    return
+                page.set_clipboard(code_user)
+                webbrowser.open(url_verif)
+                lbl_statut.value = f"Code copie ({code_user}) : validez dans le navigateur..."
+                lbl_statut.color = "#0078D4"
+                page.update()
+                for _ in range(36):
+                    time.sleep(intervalle)
+                    tok_rep = requests.post(URL_MS_TOKEN, data={
+                        "client_id": CLIENT_ID_MS,
+                        "grant_type": "urn:ietf:params:oauth:grant-type:device_code",
+                        "device_code": dev_code
+                    }).json()
+                    if "access_token" in tok_rep:
+                        tok_rep["expires_at"] = time.time() + tok_rep.get("expires_in", 3600)
+                        sauvegarder_json(fichier_cloud, tok_rep)
+                        lbl_statut.value = "OneDrive lie avec succes !"
+                        lbl_statut.color = "#00AE42"
+                        executer_synchro()
+                        return
+                lbl_statut.value = "Delai depasse pour OneDrive"
+                page.update()
+            except Exception as ex:
+                lbl_statut.value = f"Erreur OneDrive : {ex}"
+                page.update()
         threading.Thread(target=t, daemon=True).start()
-
     page.add(
         ft.Column([
             lbl_titre, lbl_reseau,
@@ -272,7 +402,7 @@ def main(page: ft.Page):
             ft.Row([
                 ft.Button("Actualiser", on_click=lambda e: threading.Thread(target=executer_synchro, daemon=True).start(), bgcolor="#00AE42", color="white"),
                 ft.Button("Corriger", on_click=clic_corriger, bgcolor="#333333", color="white"),
-                ft.Button("Dossier", on_click=clic_dossier, bgcolor="#0078D4", color="white")
+                ft.Button("Lier OneDrive", on_click=clic_onedrive, bgcolor="#0078D4", color="white")
             ], alignment=ft.MainAxisAlignment.CENTER),
             ft.Text("MAINTENANCE", size=14, weight=ft.FontWeight.BOLD, color="#00AE42"),
             col_maint,
@@ -283,3 +413,5 @@ def main(page: ft.Page):
     threading.Thread(target=executer_synchro, daemon=True).start()
 
 ft.run(main)
+
+    
