@@ -45,7 +45,8 @@ def main(page: ft.Page):
     page.padding = 16
     page.scroll = ft.ScrollMode.AUTO
 
-    dossier = os.path.expanduser("~")
+    dossier = os.getenv("FLET_APP_STORAGE_DATA") or os.path.expanduser("~")
+    os.makedirs(dossier, exist_ok=True)
     fichier_data = os.path.join(dossier, "compteur_p1s.json")
     fichier_token = os.path.join(dossier, "token_local.json")
     fichier_sync = os.path.join(dossier, "sync_path.txt")
@@ -61,14 +62,19 @@ def main(page: ft.Page):
     col_hist = ft.Column(spacing=6)
 
     def charger_json(p):
-        return json.load(open(p, "r", encoding="utf-8")) if os.path.exists(p) else None
+        if os.path.exists(p):
+            with open(p, "r", encoding="utf-8") as f:
+                return json.load(f)
+        return None
 
     def sauvegarder_json(p, c):
-        json.dump(c, open(p, "w", encoding="utf-8"), indent=4)
+        with open(p, "w", encoding="utf-8") as f:
+            json.dump(c, f, indent=4)
 
     def chemin_sync():
         if os.path.exists(fichier_sync):
-            d = open(fichier_sync, "r", encoding="utf-8").read().strip()
+            with open(fichier_sync, "r", encoding="utf-8") as f:
+                d = f.read().strip()
             if d and os.path.isdir(d):
                 return os.path.join(d, "compteur_p1s.json")
         return None
@@ -118,9 +124,9 @@ def main(page: ft.Page):
                 bgcolor="#1E1E1E", padding=10, border_radius=10,
                 content=ft.Column([
                     ft.Row([
-                        ft.Text(m["nom"], size=13, weight=ft.FontWeight.BOLD, expand=True),
+                        ft.Text(m["nom"], size=13, weight=ft.FontWeight.BOLD, expand=True, max_lines=1, overflow=ft.TextOverflow.ELLIPSIS),
                         ft.Text(f"{int(ecoule)}/{seuil} h", size=12, color=col),
-                        ft.ElevatedButton("Fait", on_click=valider, bgcolor="#333333", color="white", height=28)
+                        ft.Button("Fait", on_click=valider, bgcolor="#333333", color="white")
                     ]),
                     ft.ProgressBar(value=ratio, color=col, bgcolor="#333333")
                 ])
@@ -134,7 +140,7 @@ def main(page: ft.Page):
                 ft.Container(
                     bgcolor="#1E1E1E", padding=8, border_radius=8,
                     content=ft.Row([
-                        ft.Text(p.get("titre", "Piece")[:28], size=12, expand=True),
+                        ft.Text(p.get("titre", "Piece")[:28], size=12, expand=True, max_lines=1, overflow=ft.TextOverflow.ELLIPSIS),
                         ft.Text(f"{dm//60}h {dm%60:02d}m", size=12, weight=ft.FontWeight.BOLD, color="#00AE42")
                     ])
                 )
@@ -252,7 +258,8 @@ def main(page: ft.Page):
             v = demander_saisie("Dossier Sync", "Chemin dossier (ex: /storage/emulated/0/Download/SuiviP1S)")
             if v:
                 os.makedirs(v, exist_ok=True)
-                open(fichier_sync, "w", encoding="utf-8").write(v)
+                with open(fichier_sync, "w", encoding="utf-8") as f:
+                    f.write(v)
                 lbl_statut.value = "Dossier enregistre !"
                 executer_synchro()
         threading.Thread(target=t, daemon=True).start()
@@ -263,9 +270,9 @@ def main(page: ft.Page):
             ft.Container(bgcolor="#1E1E1E", padding=16, border_radius=12, content=ft.Column([lbl_heures, lbl_dec], horizontal_alignment=ft.CrossAxisAlignment.CENTER)),
             lbl_statut,
             ft.Row([
-                ft.ElevatedButton("Actualiser", on_click=lambda e: threading.Thread(target=executer_synchro, daemon=True).start(), bgcolor="#00AE42", color="white"),
-                ft.ElevatedButton("Corriger", on_click=clic_corriger, bgcolor="#333333", color="white"),
-                ft.ElevatedButton("Dossier", on_click=clic_dossier, bgcolor="#0078D4", color="white")
+                ft.Button("Actualiser", on_click=lambda e: threading.Thread(target=executer_synchro, daemon=True).start(), bgcolor="#00AE42", color="white"),
+                ft.Button("Corriger", on_click=clic_corriger, bgcolor="#333333", color="white"),
+                ft.Button("Dossier", on_click=clic_dossier, bgcolor="#0078D4", color="white")
             ], alignment=ft.MainAxisAlignment.CENTER),
             ft.Text("MAINTENANCE", size=14, weight=ft.FontWeight.BOLD, color="#00AE42"),
             col_maint,
