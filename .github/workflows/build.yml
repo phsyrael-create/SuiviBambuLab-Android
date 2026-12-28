@@ -14,7 +14,6 @@ jobs:
           python-version: '3.11'
       - uses: subosito/flutter-action@v2
         with:
-          flutter-version: '3.24.3'
           channel: 'stable'
       - name: Accept Android Licenses
         run: |
@@ -22,7 +21,7 @@ jobs:
           yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses || true
       - name: Build APK
         run: |
-          pip install flet==0.24.1 requests
+          pip install --upgrade flet requests
           flet build apk --project "SuiviBambuLab" --org "org.bambusuivi"
       - name: Upload APK
         uses: actions/upload-artifact@v4
