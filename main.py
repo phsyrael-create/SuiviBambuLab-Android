@@ -32,96 +32,40 @@ MAINT_DEFAUT = [
 ]
 
 def detecter_ip_bambu():
+    ip_trouvee = None
     try:
-        sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM, socket.IPPROTO_UDP)
-        sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-        sock.settimeout(2.5)
-        sock.bind(("", 2021))
-        data, addr = sock.recvfrom(2048)
-        sock.close()
-        if b"bambulab" in data.lower() or b"3dprinter" in data.lower():
-            return addr[0]
+        s_tmp = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        s_tmp.connect(("8.8.8.8", 80))
+        mon_ip = s_tmp.getsockname()[0]
+        s_tmp.close()
+        prefixe = ".".join(mon_ip.split(".")[:3]) + "."
+        ev = threading.Event()
+
+        def tester_ip(ip_cible):
+            nonlocal ip_trouvee
+            if ev.is_set():
+                return
+            try:
+                s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+                s.settimeout(0.35)
+                if s.connect_ex((ip_cible, 8883)) == 0:
+                    ip_trouvee = ip_cible
+                    ev.set()
+                s.close()
+            except Exception:
+                pass
+
+        threads = [
+            threading.Thread(target=tester_ip, args=(prefixe + str(i),), daemon=True)
+            for i in range(1, 255) if prefixe + str(i) != mon_ip
+        ]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join(timeout=0.5)
     except Exception:
         pass
-    return None
-def main(page: ft.Page):
-    page.title = "Suivi Bambu Lab"
-    page.theme_mode = ft.ThemeMode.DARK
-    page.bgcolor = "#121212"
-    page.padding = 16
-    page.scroll = ft.ScrollMode.AUTO
-
-    dossier = os.getenv("FLET_APP_STORAGE_DATA") or os.path.expanduser("~")
-    os.makedirs(dossier, exist_ok=True)
-    fichier_data = os.path.join(dossier, "compteur_p1s.json")
-    fichier_token = os.path.join(dossier, "token_local.json")
-    fichier_cloud = os.path.join(dossier, "cloud_auth.json")
-    etat = {"data": None}
-
-    lbl_titre = ft.Text("BAMBU LAB", size=20, weight=ft.FontWeight.BOLD, color="#00AE42")
-    lbl_reseau = ft.Text("Recherche Wi-Fi local...", size=12, color="#888888")
-    lbl_heures = ft.Text("-- h -- min", size=36, weight=ft.FontWeight.BOLD)
-    lbl_dec = ft.Text("0.00 heures cumulees", size=13, color="#A0A0A0")
-    lbl_statut = ft.Text("Initialisation...", size=12, color="#CCCCCC")
-
-    col_maint = ft.Column(spacing=8)
-    col_hist = ft.Column(spacing=6)
-
-    def charger_json(p):
-        if os.path.exists(p):
-            with open(p, "r", encoding="utf-8") as f:
-                return json.load(f)
-        return None
-
-    def sauvegarder_json(p, c):
-        with open(p, "w", encoding="utf-8") as f:
-            json.dump(c, f, indent=4)
-
-    def obtenir_token_onedrive():
-        c = charger_json(fichier_cloud)
-        if not c or "refresh_token" not in c:
-            return None
-        if time.time() < c.get("expires_at", 0) - 60:
-            return c["access_token"]
-        rep = requests.post(URL_MS_TOKEN, data={
-            "client_id": CLIENT_ID_MS,
-            "grant_type": "refresh_token",
-            "refresh_token": c["refresh_token"],
-            "scope": "Files.ReadWrite offline_access"
-        }).json()
-        if "access_token" in rep:
-            c["access_token"] = rep["access_token"]
-            if "refresh_token" in rep:
-                c["refresh_token"] = rep["refresh_token"]
-            c["expires_at"] = time.time() + rep.get("expires_in", 3600)
-            sauvegarder_json(fichier_cloud, c)
-            return c["access_token"]
-        return None
-
-    def sync_depuis_cloud():
-        tok = obtenir_token_onedrive()
-        if not tok:
-            return
-        try:
-            rep = requests.get(URL_GRAPH_FILE, headers={"Authorization": f"Bearer {tok}"})
-            if rep.status_code == 200:
-                sauvegarder_json(fichier_data, rep.json())
-        except Exception:
-            pass
-
-    def sync_vers_cloud():
-        tok = obtenir_token_onedrive()
-        if not tok or not etat["data"]:
-            return False
-        try:
-            rep = requests.put(
-                URL_GRAPH_FILE,
-                headers={"Authorization": f"Bearer {tok}", "Content-Type": "application/json"},
-                data=json.dumps(etat["data"], indent=4).encode("utf-8")
-            )
-            return rep.status_code in (200, 201)
-        except Exception:
-            return False
+    return ip_trouvee
 def main(page: ft.Page):
     page.title = "Suivi Bambu Lab"
     page.theme_mode = ft.ThemeMode.DARK
@@ -283,7 +227,6 @@ def main(page: ft.Page):
             raise Exception("Echec connexion Bambu Lab")
         sauvegarder_json(fichier_token, {"accessToken": token})
         return token
-
     def executer_synchro():
         try:
             lbl_statut.value = "Synchronisation..."
@@ -302,7 +245,12 @@ def main(page: ft.Page):
                 taches = requests.get(f"{API_TASKS}?limit=200", headers=h).json().get("hits", [])
                 ids = [str(t["id"]) for t in taches if "id" in t]
                 hist10 = [{"titre": t.get("title", "Piece"), "duree": t.get("costTime", 0)} for t in taches[:10]]
-                etat["data"] = {"secondes_totales": int(hb * 3600), "taches_comptees": ids, "historique_10": hist10, "maintenances": [dict(m, dernier=round(hb, 2)) for m in MAINT_DEFAUT]}
+                etat["data"] = {
+                    "secondes_totales": int(hb * 3600),
+                    "taches_comptees": ids,
+                    "historique_10": hist10,
+                    "maintenances": [dict(m, dernier=round(hb, 2)) for m in MAINT_DEFAUT]
+                }
                 sauvegarder_json(fichier_data, etat["data"])
                 ok = sync_vers_cloud()
                 lbl_statut.value = f"Initialise ! ({'OneDrive OK' if ok else 'Local'})"
@@ -332,7 +280,10 @@ def main(page: ft.Page):
                         nb += 1
                 etat["data"]["secondes_totales"] += ns
                 if taches:
-                    etat["data"]["historique_10"] = [{"titre": t.get("title", "Piece"), "duree": t.get("costTime", 0)} for t in taches[:10]]
+                    etat["data"]["historique_10"] = [
+                        {"titre": t.get("title", "Piece"), "duree": t.get("costTime", 0)}
+                        for t in taches[:10]
+                    ]
                 sauvegarder_json(fichier_data, etat["data"])
                 ok = sync_vers_cloud()
                 s = "OneDrive OK" if ok else "Local"
@@ -360,7 +311,10 @@ def main(page: ft.Page):
     def clic_onedrive(e):
         def t():
             try:
-                rep = requests.post(URL_MS_DEVICE, data={"client_id": CLIENT_ID_MS, "scope": "Files.ReadWrite offline_access"}).json()
+                rep = requests.post(URL_MS_DEVICE, data={
+                    "client_id": CLIENT_ID_MS,
+                    "scope": "Files.ReadWrite offline_access"
+                }).json()
                 code_user = rep.get("user_code")
                 url_verif = rep.get("verification_uri", "https://microsoft.com")
                 dev_code = rep.get("device_code")
@@ -394,10 +348,14 @@ def main(page: ft.Page):
                 lbl_statut.value = f"Erreur OneDrive : {ex}"
                 page.update()
         threading.Thread(target=t, daemon=True).start()
+
     page.add(
         ft.Column([
             lbl_titre, lbl_reseau,
-            ft.Container(bgcolor="#1E1E1E", padding=16, border_radius=12, content=ft.Column([lbl_heures, lbl_dec], horizontal_alignment=ft.CrossAxisAlignment.CENTER)),
+            ft.Container(
+                bgcolor="#1E1E1E", padding=16, border_radius=12,
+                content=ft.Column([lbl_heures, lbl_dec], horizontal_alignment=ft.CrossAxisAlignment.CENTER)
+            ),
             lbl_statut,
             ft.Row([
                 ft.Button("Actualiser", on_click=lambda e: threading.Thread(target=executer_synchro, daemon=True).start(), bgcolor="#00AE42", color="white"),
@@ -413,5 +371,3 @@ def main(page: ft.Page):
     threading.Thread(target=executer_synchro, daemon=True).start()
 
 ft.run(main)
-
-    
