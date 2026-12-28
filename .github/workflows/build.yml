@@ -13,12 +13,6 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y git zip unzip openjdk-17-jdk autoconf libtool pkg-config zlib1g-dev libncurses5-dev libncursesw5-dev libtinfo5 cmake libffi-dev libssl-dev lld patch
           pip install "setuptools<70" wheel buildozer cython==0.29.33 virtualenv
-      - name: Setup Android SDK stable
-        run: |
-          yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "platforms;android-33" "build-tools;34.0.0" "ndk;25.2.9519653"
-          mkdir -p ~/.buildozer/android/platform
-          ln -s $ANDROID_HOME ~/.buildozer/android/platform/android-sdk
-          ln -s $ANDROID_HOME/ndk/25.2.9519653 ~/.buildozer/android/platform/android-ndk-r25b
       - name: Build APK
         run: buildozer android debug
       - name: Upload APK
@@ -26,3 +20,4 @@ jobs:
         with:
           name: SuiviBambuLab-APK
           path: bin/*.apk
+
