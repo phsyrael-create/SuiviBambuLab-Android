@@ -275,4 +275,4 @@ def main(page: ft.Page):
     )
     threading.Thread(target=executer_synchro, daemon=True).start()
 
-ft.app(target=main)
+ft.run(main)
