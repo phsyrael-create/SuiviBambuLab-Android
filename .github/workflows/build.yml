@@ -21,7 +21,7 @@ jobs:
           yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses || true
       - name: Build APK
         run: |
-          pip install --upgrade flet requests
+          pip install flet==0.80.1 requests
           flet build apk --project "SuiviBambuLab" --org "org.bambusuivi"
       - name: Upload APK
         uses: actions/upload-artifact@v4
