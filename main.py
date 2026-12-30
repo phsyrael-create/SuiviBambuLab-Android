@@ -349,7 +349,7 @@ def main(page: ft.Page):
                 page.update()
         threading.Thread(target=t, daemon=True).start()
 
-           page.add(
+    page.add(
         ft.SafeArea(
             ft.Column([
                 lbl_titre,
@@ -376,3 +376,4 @@ def main(page: ft.Page):
     threading.Thread(target=executer_synchro, daemon=True).start()
 
 ft.run(main)
+        
