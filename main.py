@@ -349,25 +349,33 @@ def main(page: ft.Page):
                 page.update()
         threading.Thread(target=t, daemon=True).start()
 
-    page.add(
-        ft.Column([
-            lbl_titre, lbl_reseau,
-            ft.Container(
-                bgcolor="#1E1E1E", padding=16, border_radius=12,
-                content=ft.Column([lbl_heures, lbl_dec], horizontal_alignment=ft.CrossAxisAlignment.CENTER)
-            ),
-            lbl_statut,
-            ft.Row([
-                ft.Button("Actualiser", on_click=lambda e: threading.Thread(target=executer_synchro, daemon=True).start(), bgcolor="#00AE42", color="white"),
-                ft.Button("Corriger", on_click=clic_corriger, bgcolor="#333333", color="white"),
-                ft.Button("Lier OneDrive", on_click=clic_onedrive, bgcolor="#0078D4", color="white")
-            ], alignment=ft.MainAxisAlignment.CENTER),
-            ft.Text("MAINTENANCE", size=14, weight=ft.FontWeight.BOLD, color="#00AE42"),
-            col_maint,
-            ft.Text("10 DERNIERES PIECES", size=14, weight=ft.FontWeight.BOLD, color="#00AE42"),
-            col_hist
-        ], horizontal_alignment=ft.CrossAxisAlignment.CENTER)
+        page.add(
+        ft.SafeArea(
+            ft.Column([
+                lbl_titre,
+                lbl_reseau,
+                ft.Container(
+                    bgcolor="#1E1E1E",
+                    padding=16,
+                    border_radius=12,
+                    alignment=ft.alignment.center,
+                    content=ft.Column([lbl_heures, lbl_dec], horizontal_alignment=ft.CrossAxisAlignment.CENTER)
+                ),
+                lbl_statut,
+                ft.Row([
+                    ft.Button("Actualiser", on_click=lambda e: threading.Thread(target=executer_synchro, daemon=True).start(), bgcolor="#00AE42", color="white"),
+                    ft.Button("Corriger", on_click=clic_corriger, bgcolor="#333333", color="white"),
+                    ft.Button("Lier OneDrive", on_click=clic_onedrive, bgcolor="#0078D4", color="white")
+                ], alignment=ft.MainAxisAlignment.CENTER, spacing=8, wrap=True),
+                ft.Text("MAINTENANCE", size=14, weight=ft.FontWeight.BOLD, color="#00AE42"),
+                col_maint,
+                ft.Text("10 DERNIERES PIECES", size=14, weight=ft.FontWeight.BOLD, color="#00AE42"),
+                col_hist
+            ], horizontal_alignment=ft.CrossAxisAlignment.CENTER, spacing=10)
+        )
     )
     threading.Thread(target=executer_synchro, daemon=True).start()
+
+ft.run(main)
 
 ft.run(main)
