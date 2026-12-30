@@ -349,7 +349,7 @@ def main(page: ft.Page):
                 page.update()
         threading.Thread(target=t, daemon=True).start()
 
-        page.add(
+           page.add(
         ft.SafeArea(
             ft.Column([
                 lbl_titre,
@@ -358,7 +358,6 @@ def main(page: ft.Page):
                     bgcolor="#1E1E1E",
                     padding=16,
                     border_radius=12,
-                    alignment=ft.alignment.center,
                     content=ft.Column([lbl_heures, lbl_dec], horizontal_alignment=ft.CrossAxisAlignment.CENTER)
                 ),
                 lbl_statut,
@@ -375,7 +374,5 @@ def main(page: ft.Page):
         )
     )
     threading.Thread(target=executer_synchro, daemon=True).start()
-
-ft.run(main)
 
 ft.run(main)
